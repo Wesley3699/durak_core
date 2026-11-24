@@ -1,3 +1,4 @@
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Table { 
     pub attack_cards:  [Option<u8>; 6],
     pub defense_cards: [Option<u8>; 6],

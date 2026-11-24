@@ -3,28 +3,32 @@ use crate::{
     game::GameState::{Playing, Setup},
     rules::{attacker_allowance, beats},
     table::Table,
+    error::AppError::{self, MoveError},
 };
 
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Player {
     pub hand: u64,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GameState {
     Setup,
     Playing,
     GameOver,
 }
 
-pub struct Game<const MAX_PLAYERS: usize = 6> {
-    pub deck: Deck,
-    pub players: [Player; MAX_PLAYERS],
-    pub players_count: u8,
-    pub attacker: u8,
-    pub defender: u8,
-    pub discard: u64,
-    pub table: Table,
-    pub defender_hand_at_bout_start: u8,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Game {
+    deck: Deck,
+    players: [Player; 6], //since 6 is the max player count
+    players_count: u8,
+    attacker: u8,
+    defender: u8,
+    discard: u64,
+    table: Table,
+    defender_hand_at_bout_start: u8,
     state: GameState,
 }
 
@@ -34,9 +38,9 @@ impl Player {
     }
 }
 
-impl<const MAX_PLAYERS: usize> Game<MAX_PLAYERS> {
+impl Game {
     pub fn new(players_count: u8, size: DeckSize) -> Self {
-        assert!(players_count as usize <= MAX_PLAYERS);
+        assert!(players_count >= 2 && players_count <= 6);
 
         Self {
             deck: Deck::new(size),
@@ -97,14 +101,15 @@ impl<const MAX_PLAYERS: usize> Game<MAX_PLAYERS> {
         self.state = Playing;
     }
 
-    pub fn attack(&mut self, card: u8) {
+    pub fn attack(&mut self, card: u8) -> Result<(), AppError> {
         if self.state != Playing {
-            return;
+            return Err(MoveError);
         }
+        if card >= 52 {return Err(MoveError);}
 
         let attacker_have_card = (self.players[self.attacker as usize].hand & (1u64 << card)) != 0;
         if !attacker_have_card {
-            return;
+            return Err(MoveError);
         }
 
         let mut max_attack: u8 = 6;
@@ -114,7 +119,7 @@ impl<const MAX_PLAYERS: usize> Game<MAX_PLAYERS> {
         }
 
         if !attacker_allowance(&self.table, card, max_attack) {
-            return;
+            return Err(MoveError);
         }
 
         for i in 0..max_attack as usize {
@@ -124,40 +129,45 @@ impl<const MAX_PLAYERS: usize> Game<MAX_PLAYERS> {
                 break;
             }
         }
+        Ok(())
     }
 
-    pub fn defend(&mut self, attack_slot: u8, card: u8) {
+    pub fn defend(&mut self, attack_slot: u8, card: u8) -> Result<(), AppError> {
         if self.state != Playing {
-            return;
+            return Err(MoveError);
         }
-        if !(attack_slot <= 5) {
-            return;
+
+        if card >= 52 {return Err(MoveError);}
+
+        if attack_slot >= 6 {
+            return Err(MoveError);
         }
         if self.table.attack_cards[attack_slot as usize].is_none() {
-            return;
+            return Err(MoveError);
         }
         if self.table.defense_cards[attack_slot as usize].is_some() {
-            return;
+            return Err(MoveError);
         }
         let defender_have_card = (self.players[self.defender as usize].hand & (1u64 << card)) != 0;
         if !defender_have_card {
-            return;
+            return Err(MoveError);
         }
 
         if let Some(attack_card) = self.table.attack_cards[attack_slot as usize] {
             if beats(attack_card, card, self.deck.trump_card % 4) {
                 self.table.defense_cards[attack_slot as usize] = Some(card);
                 self.players[self.defender as usize].hand &= !(1u64 << card)
-            }
+            } else {return Err(MoveError)}
         }
+        Ok(())
     }
 
-    pub fn take(&mut self) {
+    pub fn take(&mut self) -> Result<(), AppError>{
         if self.state != Playing {
-            return;
+            return Err(MoveError);
         }
         if self.table.is_empty() {
-            return;
+            return Err(MoveError);
         }
         for i in 0..6 {
             if let Some(card) = self.table.attack_cards[i] {
@@ -171,19 +181,20 @@ impl<const MAX_PLAYERS: usize> Game<MAX_PLAYERS> {
         }
 
         self.end_bout(false);
+        Ok(())
     }
 
-    pub fn pass(&mut self) {
+    pub fn pass(&mut self) -> Result<(), AppError> {
         if self.state != Playing {
-            return;
+            return Err(MoveError);
         }
         if self.table.is_empty() {
-            return;
+            return Err(MoveError);
         }
         for i in 0..6 {
             if let Some(_card_attack) = self.table.attack_cards[i] {
                 if self.table.defense_cards[i].is_none() {
-                    return;
+                    return Err(MoveError);
                 }
             }
         }
@@ -199,6 +210,7 @@ impl<const MAX_PLAYERS: usize> Game<MAX_PLAYERS> {
             }
         }
         self.end_bout(true);
+        Ok(())
     }
 
     fn end_bout(&mut self, is_defended: bool) {
@@ -226,7 +238,7 @@ impl<const MAX_PLAYERS: usize> Game<MAX_PLAYERS> {
             .filter(|&x| self.is_active(x))
             .count();
 
-        if active_players == 1 {
+        if active_players <= 1 {
             self.state = GameState::GameOver;
         }
     }
@@ -259,7 +271,7 @@ mod tests {
 
     #[test]
     fn test_find_active() {
-        let mut game = Game::<6>::new(3, TwentyFour);
+        let mut game = Game::new(3, TwentyFour);
 
         game.deck.len = 0;
         game.players[0].hand = 0;
@@ -272,7 +284,7 @@ mod tests {
 
     #[test]
     fn test_end_bout() {
-        let mut game = Game::<6>::new(3, TwentyFour);
+        let mut game = Game::new(3, TwentyFour);
 
         game.deck.len = 0;
         game.players[0].hand = 0;
@@ -283,14 +295,14 @@ mod tests {
         game.table.attack_cards[0] = Some(1);
         game.table.defense_cards[0] = Some(5);
         game.state = Playing;
-        game.pass();
+        game.pass().unwrap();
 
         assert_eq!(game.state, GameOver)
     }
 
     #[test]
     fn test_pass_rotation() {
-        let mut game = Game::<6>::new(3, TwentyFour);
+        let mut game = Game::new(3, TwentyFour);
 
         game.deck.len = 0;
 
@@ -306,14 +318,14 @@ mod tests {
 
         game.state = Playing;
 
-        game.pass();
+        game.pass().unwrap();
         assert_eq!(game.attacker, 1);
         assert_eq!(game.defender, 2);
     }
 
     #[test]
     fn test_take_rotation() {
-        let mut game = Game::<6>::new(3, TwentyFour);
+        let mut game = Game::new(3, TwentyFour);
 
         game.deck.len = 0;
 
@@ -329,14 +341,14 @@ mod tests {
 
         game.state = Playing;
 
-        game.take();
+        game.take().unwrap();
         assert_eq!(game.attacker, 2);
         assert_eq!(game.defender, 0);
     }
 
     #[test]
     fn test_turn_init() {
-        let mut game = Game::<6>::new(3, TwentyFour);
+        let mut game = Game::new(3, TwentyFour);
         game.deck.len = 0;
         game.deck.trump_card = 2;
         game.players[0].hand = 1u64 << 30;

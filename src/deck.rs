@@ -1,6 +1,6 @@
 use super::shuffle::shuffle_deck;
 
-#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Deck {
     pub cards: [u8; 52],
     pub trump_card: u8,
@@ -39,6 +39,7 @@ impl Deck {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeckSize {
     TwentyFour = 24,
     ThirtySix = 36,

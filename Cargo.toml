@@ -1,8 +1,3 @@
-[package]
-name = "durak_core"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-rand = "0.10.4"
-rand_xoshiro = "0.8.1"
+[workspace]
+members = ["durak_core", "durak_cli"]
+resolver = "3"

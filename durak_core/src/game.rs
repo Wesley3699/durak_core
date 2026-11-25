@@ -1,9 +1,5 @@
 use crate::{
-    deck::{Deck, DeckSize},
-    game::GameState::{Playing, Setup},
-    rules::{attacker_allowance, beats},
-    table::Table,
-    error::AppError::{self, MoveError},
+    deck::{Deck, DeckSize}, error::AppError::{self, InvalidCard, MoveError, NotPlaying, RuleBreaking, TableisEmpty}, game::GameState::{Playing, Setup}, rules::{attacker_allowance, beats}, table::Table,
 };
 
 
@@ -84,7 +80,7 @@ impl Game {
 
     pub fn turn_init(&mut self) {
         let mut lowest_trump: u8 = 255;
-        let trump_mask: u64 = 0x1111111111111111 << (self.deck.trump_card as usize % 4);
+        let trump_mask: u64 = 0x1111111111111111 << (self.deck.get_trump_card() % 4);
         let mut attacker_index: usize = 0;
         for i in 0..self.players_count as usize {
             let trump_hand = self.players[i].hand & trump_mask;
@@ -103,13 +99,14 @@ impl Game {
 
     pub fn attack(&mut self, card: u8) -> Result<(), AppError> {
         if self.state != Playing {
-            return Err(MoveError);
+            return Err(NotPlaying);
         }
-        if card >= 52 {return Err(MoveError);}
+
+        if card >= 52 {return Err(InvalidCard);}
 
         let attacker_have_card = (self.players[self.attacker as usize].hand & (1u64 << card)) != 0;
         if !attacker_have_card {
-            return Err(MoveError);
+            return Err(InvalidCard);
         }
 
         let mut max_attack: u8 = 6;
@@ -119,7 +116,7 @@ impl Game {
         }
 
         if !attacker_allowance(&self.table, card, max_attack) {
-            return Err(MoveError);
+            return Err(RuleBreaking);
         }
 
         for i in 0..max_attack as usize {
@@ -134,27 +131,27 @@ impl Game {
 
     pub fn defend(&mut self, attack_slot: u8, card: u8) -> Result<(), AppError> {
         if self.state != Playing {
-            return Err(MoveError);
+            return Err(NotPlaying);
         }
 
-        if card >= 52 {return Err(MoveError);}
+        if card >= 52 {return Err(InvalidCard);}
 
         if attack_slot >= 6 {
-            return Err(MoveError);
+            return Err(RuleBreaking);
         }
         if self.table.attack_cards[attack_slot as usize].is_none() {
-            return Err(MoveError);
+            return Err(RuleBreaking);
         }
         if self.table.defense_cards[attack_slot as usize].is_some() {
-            return Err(MoveError);
+            return Err(RuleBreaking);
         }
         let defender_have_card = (self.players[self.defender as usize].hand & (1u64 << card)) != 0;
         if !defender_have_card {
-            return Err(MoveError);
+            return Err(InvalidCard);
         }
 
         if let Some(attack_card) = self.table.attack_cards[attack_slot as usize] {
-            if beats(attack_card, card, self.deck.trump_card % 4) {
+            if beats(attack_card, card, self.deck.get_trump_card() % 4) {
                 self.table.defense_cards[attack_slot as usize] = Some(card);
                 self.players[self.defender as usize].hand &= !(1u64 << card)
             } else {return Err(MoveError)}
@@ -164,10 +161,10 @@ impl Game {
 
     pub fn take(&mut self) -> Result<(), AppError>{
         if self.state != Playing {
-            return Err(MoveError);
+            return Err(NotPlaying);
         }
         if self.table.is_empty() {
-            return Err(MoveError);
+            return Err(TableisEmpty);
         }
         for i in 0..6 {
             if let Some(card) = self.table.attack_cards[i] {
@@ -186,15 +183,16 @@ impl Game {
 
     pub fn pass(&mut self) -> Result<(), AppError> {
         if self.state != Playing {
-            return Err(MoveError);
+            return Err(NotPlaying);
         }
+
         if self.table.is_empty() {
-            return Err(MoveError);
+            return Err(TableisEmpty);
         }
         for i in 0..6 {
             if let Some(_card_attack) = self.table.attack_cards[i] {
                 if self.table.defense_cards[i].is_none() {
-                    return Err(MoveError);
+                    return Err(RuleBreaking);
                 }
             }
         }
@@ -261,6 +259,17 @@ impl Game {
         }
         x
     }
+
+    //Getters
+    pub fn get_state(&self) -> GameState {self.state}
+    pub fn get_hand(&self, player: u8) -> u64 {self.players[player as usize].hand}
+    pub fn get_attacker(&self) -> u8 {self.attacker}
+    pub fn get_defender(&self) -> u8 {self.defender}
+    pub fn get_players_count(&self) -> u8 {self.players_count}
+    pub fn get_table(&self) -> Table {self.table}
+    pub fn get_trump_card(&self) -> u8 {self.deck.get_trump_card()}
+    pub fn get_cards(&self) -> &[u8] {self.deck.get_cards()}
+    pub fn get_deck_len(&self) -> u8 {self.deck.len}
 }
 
 #[cfg(test)]
@@ -350,7 +359,7 @@ mod tests {
     fn test_turn_init() {
         let mut game = Game::new(3, TwentyFour);
         game.deck.len = 0;
-        game.deck.trump_card = 2;
+        game.deck.set_trump_card(2);
         game.players[0].hand = 1u64 << 30;
         game.players[1].hand = 1u64 << 6;
         game.players[2].hand = 1u64 << 10;

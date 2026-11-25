@@ -2,8 +2,8 @@ use super::shuffle::shuffle_deck;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Deck {
-    pub cards: [u8; 52],
-    pub trump_card: u8,
+    cards: [u8; 52],
+    trump_card: u8,
     pub len: u8,
 }
 
@@ -28,15 +28,25 @@ impl Deck {
         
     }
 
+
     pub fn pop(&mut self) -> Option<u8> {
         if self.len == 0 {
             None
         } else {
             self.len -= 1;
             let card = self.cards[self.len as usize];
+            self.cards[self.len as usize] = 0;
             Some(card)
         }
     }
+
+    //getters
+    pub fn get_cards(&self) -> &[u8] {&self.cards[..self.len as usize]}
+    pub fn get_trump_card(&self) -> u8 {self.trump_card}
+
+    //setters
+    pub fn set_trump_card(&mut self, num: u8) {self.trump_card = num}
+
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
